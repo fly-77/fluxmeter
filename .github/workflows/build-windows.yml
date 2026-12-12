@@ -1,0 +1,55 @@
+name: Build Windows package
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt pyinstaller
+
+      - name: Build with PyInstaller
+        run: pyinstaller --noconfirm --onedir --name fluxmeter --add-data "index.html;." --collect-data docx app.py
+
+      - name: Smoke test the built program
+        run: |
+          ./dist/fluxmeter/fluxmeter.exe > run.log 2>&1 &
+          sleep 8
+          curl -sf http://127.0.0.1:8000/ > /dev/null
+          curl -sf http://127.0.0.1:8000/quit
+          sleep 1
+          cat run.log
+
+      - name: Pack
+        shell: pwsh
+        run: Compress-Archive -Path dist/fluxmeter -DestinationPath fluxmeter-windows-x64.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fluxmeter-windows
+          path: fluxmeter-windows-x64.zip
+
+      - name: Attach to the release (tag builds only)
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" --generate-notes || true
+          gh release upload "$TAG" fluxmeter-windows-x64.zip --clobber
