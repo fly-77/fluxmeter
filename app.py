@@ -8,13 +8,26 @@ import numpy as np
 # when frozen by PyInstaller the data files are unpacked next to the executable (or in _MEIPASS)
 HERE = pathlib.Path(getattr(sys, "_MEIPASS", pathlib.Path(__file__).parent))
 SIGMA, RAYS, BATCH = 5.670374e-8, 20000, 4
-TEXT = ("mode", "radiation", "ckind", "guard", "map")
+TEXT = ("mode", "radiation", "ckind", "guard", "map", "shape")
 
 def solve(p):
     rng = np.random.default_rng(1)
     mm = lambda n: p[n] / 1000
     L = [mm("Ls"), mm("Lcu"), mm("Lbr")]
     a = [mm("ds") / 2, mm("dcu") / 2, mm("dbr") / 2]
+    # Sample cross-section. Axial conduction uses the true area A_s. The gas sees an equivalent radius a[0]
+    # (logarithmic capacity of the section) and radiation an equivalent radius a_rad0 (same perimeter).
+    rect = p.get("shape", "cyl") == "rect"
+    if rect:
+        sx, sy = mm("sx"), mm("sy")
+        ratio = min(sx, sy) / max(sx, sy)
+        a_rad0 = (sx + sy) / np.pi
+        a[0] = a_rad0 * min(0.925, 0.785 + 0.794 * max(ratio - 0.33, 0.0))
+        A_s = sx * sy
+        if 0.5 * np.hypot(sx, sy) > min(mm("dh") / 2, a[1]) + 1e-12:
+            raise ValueError("the rectangular sample must fit inside the heater and the copper head")
+    else:
+        a_rad0, A_s = a[0], np.pi * a[0] ** 2
     R, rh, rc, s1, s2, cell = mm("D") / 2, mm("dh") / 2, mm("dc") / 2, mm("s1"), mm("s2"), mm("cell")
     Th, Tw, ka = p["Th"], p["Tw"], p["ka"]
     absent = p["mode"] == "nosample"                        # calibration run: no sample in the gap
@@ -48,26 +61,33 @@ def solve(p):
     edge_g = np.r_[zg0, (zgn[1:] + zgn[:-1]) / 2, zg1] if guard else None
 
     r_in = 0.0 if absent else a[0]
-    F = [(1, 0, r_in, rh, 1, "ehd", "heater", 2)] if r_in < rh else []
-    F += [(0, rh, -hh, -ts, 1, "ehd", "heater", 3), (1, -hh, 0, rh, -1, "ehd", "heater", 3),
-          (1, 0, rh, rs_, 1, "eabs", "slab", Ms), (1, -ts, rh, rs_, -1, "eabs", "slab", Ms),
-          (0, rs_, -ts, 0, 1, "eabs", "slab", 1)]
-    if absent: F.append((1, ends[1], 0.0, a[1], -1, "ecu", "solid", 3))    # exposed top face of the head
-    for k, name in enumerate(("es", "ecu", "ebr")):
-        if absent and k == 0: continue
-        F.append((0, a[k], ends[k], ends[k + 1], 1, name, "solid", max(3, int(L[k] / (3 * cell)))))
-    for k in (0, 1):
-        if a[k] != a[k + 1] and not (absent and k == 0):
-            big = k + 1 if a[k + 1] > a[k] else k
-            F.append((1, ends[k + 1], min(a[k:k + 2]), max(a[k:k + 2]), -1 if big > k else 1,
-                      ("es", "ecu", "ebr")[big], "solid", 3))
-    F += [(1, Z, a[2], rc, -1, "ecd", "cold", 2), (1, Z, rc, R, -1, "ecr", "cring", 6),
-          (1, zmin, 0, R, 1, "ew", "wall", 8),
-          (0, R, zmin, Z, -1, "ew", "wall", max(20, int((Z - zmin) / (4 * cell))))]
-    if guard:
-        for sgn in (1, -1):                                  # thin shells: outer and inner face
-            F.append((0, rg + sgn * tg / 2, zg0, zg1, sgn, "eg", "guard", Mg))
-            F.append((0, rg + sgn * tp / 2, zg1, Z, sgn, "epla", "gasket", 3))
+
+    def make_faces(a_):
+        r_in_ = 0.0 if absent else a_[0]
+        F = [(1, 0, r_in_, rh, 1, "ehd", "heater", 2)] if r_in_ < rh else []
+        F += [(0, rh, -hh, -ts, 1, "ehd", "heater", 3), (1, -hh, 0, rh, -1, "ehd", "heater", 3),
+              (1, 0, rh, rs_, 1, "eabs", "slab", Ms), (1, -ts, rh, rs_, -1, "eabs", "slab", Ms),
+              (0, rs_, -ts, 0, 1, "eabs", "slab", 1)]
+        if absent: F.append((1, ends[1], 0.0, a_[1], -1, "ecu", "solid", 3))    # exposed top face of the head
+        for k, name in enumerate(("es", "ecu", "ebr")):
+            if absent and k == 0: continue
+            F.append((0, a_[k], ends[k], ends[k + 1], 1, name, "solid", max(3, int(L[k] / (3 * cell)))))
+        for k in (0, 1):
+            if a_[k] != a_[k + 1] and not (absent and k == 0):
+                big = k + 1 if a_[k + 1] > a_[k] else k
+                F.append((1, ends[k + 1], min(a_[k:k + 2]), max(a_[k:k + 2]), -1 if big > k else 1,
+                          ("es", "ecu", "ebr")[big], "solid", 3))
+        F += [(1, Z, a_[2], rc, -1, "ecd", "cold", 2), (1, Z, rc, R, -1, "ecr", "cring", 6),
+              (1, zmin, 0, R, 1, "ew", "wall", 8),
+              (0, R, zmin, Z, -1, "ew", "wall", max(20, int((Z - zmin) / (4 * cell))))]
+        if guard:
+            for sgn in (1, -1):                                  # thin shells: outer and inner face
+                F.append((0, rg + sgn * tg / 2, zg0, zg1, sgn, "eg", "guard", Mg))
+                F.append((0, rg + sgn * tp / 2, zg1, Z, sgn, "epla", "gasket", 3))
+        return F
+
+    F = make_faces(a)                               # surfaces seen by the gas
+    Frad = make_faces([a_rad0, a[1], a[2]])         # surfaces seen by radiation
 
     def share(r, rd, kind, lam):
         s = np.clip(r - rd, 0, R - rd)
@@ -167,16 +187,16 @@ def solve(p):
     # radiation elements
     rad = p["radiation"] == "on"
     E = []
-    for f, face in enumerate(F):
+    for f, face in enumerate(Frad):
         e = np.linspace(face[2], face[3], face[7] + 1)
         E += [(f, e[k], e[k + 1]) for k in range(face[7])]
     n_el = len(E)
-    area = np.array([np.pi * (h * h - l * l) if F[f][0] else 2 * np.pi * F[f][1] * (h - l) for f, l, h in E])
-    emis = np.clip([p[F[f][5]] for f, _, _ in E], 1e-4, 1)
+    area = np.array([np.pi * (h * h - l * l) if Frad[f][0] else 2 * np.pi * Frad[f][1] * (h - l) for f, l, h in E])
+    emis = np.clip([p[Frad[f][5]] for f, _, _ in E], 1e-4, 1)
     Pn = np.zeros((NT, n_el)); fixed = np.zeros((3, n_el))
     s_rows = np.zeros(1)
     for j, (f, lo, hi) in enumerate(E):
-        pl, pos, typ = F[f][0], F[f][1], F[f][6]
+        pl, pos, typ = Frad[f][0], Frad[f][1], Frad[f][6]
         if typ == "solid" and not pl:
             Pn[:N + 1, j] = np.clip(np.minimum(edge[1:], hi) - np.maximum(edge[:-1], lo), 0, None) / (hi - lo)
         elif typ == "solid":
@@ -201,11 +221,11 @@ def solve(p):
             fixed[{"cold": 1, "wall": 2}[typ], j] = 1
     Pl = Pn.copy()
     for j, (f, _, _) in enumerate(E):
-        if F[f][6] == "gasket": Pl[:, j] = 0
+        if Frad[f][6] == "gasket": Pl[:, j] = 0
     if rad:
         VF = np.zeros((n_el, n_el))
         for i, (f, lo, hi) in enumerate(E):
-            pl, pos, sgn = F[f][0], F[f][1], F[f][4]
+            pl, pos, sgn = Frad[f][0], Frad[f][1], Frad[f][4]
             u, v, w = rng.random((3, RAYS))
             s_, phi, c = np.sqrt(u), 2 * np.pi * v, np.sqrt(1 - u)
             o = np.zeros((RAYS, 3))
@@ -215,11 +235,11 @@ def solve(p):
             else:
                 o[:, 0] = pos + sgn * 1e-9; o[:, 2] = lo + w * (hi - lo)
                 d = np.c_[sgn * c, s_ * np.cos(phi), s_ * np.sin(phi)]
-            T = np.full((len(F), RAYS), np.inf)
+            T = np.full((len(Frad), RAYS), np.inf)
             with np.errstate(divide="ignore", invalid="ignore"):
                 A2, B2 = (d[:, :2] ** 2).sum(1), 2 * (o[:, :2] * d[:, :2]).sum(1)
                 C2 = (o[:, :2] ** 2).sum(1)
-                for k, (q, x0, l, h, *_) in enumerate(F):
+                for k, (q, x0, l, h, *_) in enumerate(Frad):
                     if q:
                         t = (x0 - o[:, 2]) / d[:, 2]
                         y = np.hypot(o[:, 0] + t * d[:, 0], o[:, 1] + t * d[:, 1])
@@ -235,7 +255,7 @@ def solve(p):
             pt = o[ok] + t[ok, None] * d[ok]
             rr, zz = np.hypot(pt[:, 0], pt[:, 1]), pt[:, 2]
             for j, (fj, l, h) in enumerate(E):
-                y = rr if F[fj][0] else zz
+                y = rr if Frad[fj][0] else zz
                 VF[i, j] = np.count_nonzero((hit[ok] == fj) & (y >= l) & (y < h)) / RAYS
         ar = np.maximum(area, 1e-15)
         G = ar[:, None] * VF; G = (G + G.T) / 2
@@ -245,7 +265,7 @@ def solve(p):
         VF = G / ar[:, None]
         Q = (area * emis)[:, None] * (np.eye(n_el) - VF @ np.linalg.solve(
              np.eye(n_el) - (1 - emis)[:, None] * VF, np.diag(emis)))
-    ks_of = lambda ks: np.array([ks, p["kcu"], p["kbr"]])[seg] * np.pi * np.array(a)[seg] ** 2 / np.diff(z)
+    ks_of = lambda ks: np.array([ks, p["kcu"], p["kbr"]])[seg] * np.array([A_s, np.pi * a[1] ** 2, np.pi * a[2] ** 2])[seg] / np.diff(z)
     gg = p["kcu"] * 2 * np.pi * rg * tg / np.diff(zgn) if guard else None
     gk = N + 1 + np.arange(Mg + 1)
     sk = iS0 + np.arange(Ms + 1)
@@ -336,10 +356,11 @@ def solve(p):
               slab=1000 * float(qnode[iS0:].sum() + qe[is_t("slab")].sum()))
     hp["power"] = sum(hp.values()); out["heater"] = hp
     out["radsum"] = 1000 * float(qe.sum())
+    out["shape"] = dict(rect=rect, A_mm2=1e6 * A_s, a_gas=1000 * a[0], a_rad=1000 * a_rad0)
     Qn = p["kbr"] * np.pi * a[2] ** 2 * (T1 - T2) / (s2 - s1)
     Ttop = T1 + (T1 - T2) * s1 / (s2 - s1)
-    knaive = Qn * L[0] / (np.pi * a[0] ** 2 * (Th - Ttop))
-    Rx = L[0] / (np.pi * a[0] ** 2) * (1 / ks - 1 / p["kref"])
+    knaive = Qn * L[0] / (A_s * (Th - Ttop))
+    Rx = L[0] / A_s * (1 / ks - 1 / p["kref"])
 
     def radial(title, spec):
         series = []

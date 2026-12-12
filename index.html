@@ -37,7 +37,7 @@ f.innerHTML=P('app',`<div class="row"><button type="button" id="ax">Export appar
  set('Cold end (mm)',nums([['dc','Cold disk diameter',5]])+sel('ckind','Cold ring profile',prof)+nums([['clam','Cold ring decay length',2]]))+
  set('Guard tube (mm)',nums([['dg','Diameter',12],['tg','Wall',0.1],['gstart','Top, below head top',8],['glen','Length',60],['tpla','PLA gasket wall',1]]))+
  set('Emissivities (0 to 1)',nums([['ehd','Heater',0.35],['eabs','ABS slab',0.9],['ecu','Copper',0.35],['ebr','Brass',0.05],['ecd','Cold disk',0.35],['ecr','Cold ring',0.35],['ew','Wall and cavity top',0.35],['eg','Guard tube',.35],['epla','PLA gasket',.9]])))+
- P('sam',set('Sample',nums([['ds','Diameter (mm)',3],['Ls','Length (mm); gap length if no sample',7.99],['kref','Reference conductivity (W/m·K)',15.5],['es','Emissivity',0.35]])+nums([['ks','Conductivity for prediction (W/m·K)',15.5]],'m-forward')))+
+ P('sam',set('Sample',sel('shape','Cross-section',[['cyl','circular'],['rect','rectangular']])+fld('ds','Diameter (mm)',3,'sh-cyl')+fld('sx','Width x (mm)',2.17,'sh-rect')+fld('sy','Width y (mm)',3.15,'sh-rect')+nums([['Ls','Length (mm); gap length if no sample',7.99],['kref','Reference conductivity (W/m·K)',15.5],['es','Emissivity',0.35]])+nums([['ks','Conductivity for prediction (W/m·K)',15.5]],'m-forward')))+
  P('mea',set('Measurement',sel('mode','Mode',[['inverse','Find sample k from T1, T2'],['forward','Predict T1, T2 from k and Tc'],['calibrate','No sample: fit heater diameter from T1, T2']])+
    nums([['Th','Heater temperature (°C)',25.09],['T1','Measured T1 (°C)',24.011],['T2','Measured T2 (°C)',22.359],['Tw','Cavity wall (°C)',23.77]])+nums([['Tc','Cold disk (°C)',22.359]],'m-forward')+nums([['sigT','T1 uncertainty (K)',0.005]],'m-calibrate'))+
   set('Guard tube',sel('guard','Guard tube',[['measured','top edge pinned at measured value'],['floating','isolated: all temperatures solved'],['off','absent']])+nums([['Tg','Measured top-edge temperature (°C)',23.6]]))+
@@ -49,6 +49,8 @@ const show=i=>{TABS.forEach(([k])=>$('t-'+k).classList.toggle('on',k===i));docum
 document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>show(b.dataset.t));
 const modeUi=()=>{const m=f.elements.mode.value;f.querySelectorAll('.m-forward').forEach(e=>e.classList.toggle('hid',m!=='forward'));f.querySelectorAll('.m-calibrate').forEach(e=>e.classList.toggle('hid',m!=='calibrate'))};
 f.elements.mode.onchange=modeUi;modeUi();
+const shapeUi=()=>{const r=f.elements.shape.value==='rect';f.querySelectorAll('.sh-cyl').forEach(e=>e.classList.toggle('hid',r));f.querySelectorAll('.sh-rect').forEach(e=>e.classList.toggle('hid',!r))};
+f.elements.shape.onchange=shapeUi;shapeUi();
 $('ax').onclick=()=>{const o={};APP.forEach(n=>o[n]=f.elements[n].value);
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({type:'fluxmeter-apparatus',version:1,parameters:o},null,2)],{type:'application/json'}));a.download='apparatus.json';a.click();$('am').textContent='Saved apparatus.json'};
 $('alb').onclick=()=>$('al').click();
@@ -89,6 +91,7 @@ f.onsubmit=async e=>{
   if(!res.ok)throw Error(d.error);
   $('out').innerHTML=(d.calibrate?`<h2>Effective heater diameter: ${d.dh_fit.toFixed(2)} ± ${d.dh_unc.toFixed(1)} mm</h2><p>Fitted cold-disk temperature: ${d.Tc.toFixed(3)} °C. T1 changes by ${(1000*d.slope).toFixed(2)} mK per mm of heater diameter, so the ± is the T1 uncertainty divided by that slope.${d.dh_unc>2?' <b>The run barely constrains the diameter.</b>':''}<br>The diameter has been copied into the Heater diameter field for sample runs.</p>`:d.inverse?`<h2>Sample k = ${d.k.toFixed(3)} ± ${d.err.toFixed(3)} W/m·K</h2><p>Fitted cold-disk temperature: ${d.Tc.toFixed(3)} °C. ± is random-walk noise only.<br>${d.sens.map(s=>`+0.01 K on ${s[0]} changes k by ${s[1].toFixed(3)}`).join('; ')}.<br>Extra series resistance needed for the reference k: ${d.Rx.toFixed(1)} K/W.</p>`
    :`<h2>T1 = ${d.T1.toFixed(3)} °C, T2 = ${d.T2.toFixed(3)} °C</h2>`)+
+  (d.shape&&d.shape.rect?`<p>Rectangular sample: cross-section ${d.shape.A_mm2.toFixed(2)} mm² carries the axial heat; the gas sees an equivalent radius of ${d.shape.a_gas.toFixed(3)} mm and radiation one of ${d.shape.a_rad.toFixed(3)} mm (same perimeter).</p>`:'')+
   (d.guard?`<p>Guard tube: top edge ${d.gtop.toFixed(3)} °C, bottom edge ${d.gbot.toFixed(3)} °C. Net heat lost by the tube: ${d.gnet.toFixed(3)} mW (zero for an isolated tube; with a pinned top edge it is the heat the sensor point would have to supply).</p>`:'')+
   `<p>Heater power needed: ${d.heater.power.toFixed(2)} mW = ${d.absent?'':d.heater.rod.toFixed(2)+' into the sample + '} ${d.heater.gas.toFixed(2)} conduction to gas + ${d.heater.rad.toFixed(2)} radiation + ${d.heater.slab.toFixed(2)} into the ABS slab (which loses it to gas and radiation).</p>
   <p>Copper top face: ${d.Ttop.toFixed(3)} °C.${d.knaive===null?'':`<br>Straight-line analysis (all brass, no losses): top face ${d.Ttop_lin.toFixed(3)} °C, heat ${d.Qn.toFixed(2)} mW, k = ${d.knaive.toFixed(2)} W/m·K.`}</p>
