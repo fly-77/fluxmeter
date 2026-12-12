@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sample and fluxmeter model</title>
+<style>
+:root{color-scheme:light dark;--line:#8886;--acc:#2e86ab}
+body{font:15px/1.45 system-ui,sans-serif;max-width:56rem;margin:auto;padding:1rem}
+h1{margin:.2rem 0 .6rem;font-size:1.4rem}
+.tabs{display:flex;gap:.2rem;border-bottom:1px solid var(--line);margin-bottom:.8rem}
+.tabs button{border:0;border-bottom:3px solid transparent;background:none;font:inherit;padding:.4rem .9rem;cursor:pointer;color:inherit}
+.tabs button[aria-selected=true]{border-bottom-color:var(--acc);font-weight:600}
+.panel{display:none}.panel.on{display:block}
+fieldset{margin:0 0 .7rem;border:1px solid var(--line);border-radius:6px}
+.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(11.5rem,1fr));gap:.4rem .9rem}
+label{display:block;font-size:.88rem}label.hid{display:none}input,select{display:block;width:100%;box-sizing:border-box;font:inherit}
+.row{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;margin:.3rem 0 .8rem}
+@media print{.tabs,.bar,form{display:none}:root{color-scheme:light}.po{display:block!important}}
+.po{display:none}
+svg{width:100%;height:auto;fill:currentColor;font-size:12px}td,th{padding:.1rem 1rem .1rem 0;text-align:left}
+</style></head><body>
+<h1>Sample and fluxmeter model <button id="qt" type="button" style="float:right;font-size:.8rem">Quit program</button></h1>
+<p style="margin:.2rem 0 .6rem">The default values are placeholders. Replace them with your data.</p>
+<nav class="tabs" role="tablist"></nav>
+<form id="f"></form>
+<section id="t-res" class="panel"><p class="bar"><button id="wd" type="button" disabled>Download Word report</button> <button id="pd" type="button" disabled>Print / save as PDF</button> <span id="rs"></span></p><div id="po" class="po"></div><div id="out" role="status">Nothing computed yet. Use the Measurement tab.</div><div id="plots"></div></section>
+<script>
+const $=id=>document.getElementById(id),f=$('f');
+const fld=(n,l,v,c='')=>`<label class="${c}" data-n="${n}">${l}<input name="${n}" type="number" step="any" value="${v}"></label>`;
+const sel=(n,l,o,c='')=>`<label class="${c}" data-n="${n}">${l}<select name="${n}">${o.map(([v,t])=>`<option value="${v}">${t}</option>`).join('')}</select></label>`;
+const nums=(s,c)=>s.map(([n,l,v])=>fld(n,l,v,c)).join('');
+const set=(t,h)=>`<fieldset><legend>${t}</legend><div class="g">${h}</div></fieldset>`,prof=[['lin','linear'],['exp','exponential']];
+const APP=['kcu','kbr','ka','kabs','Lcu','dcu','Lbr','dbr','s1','s2','D','dh','hh','gtop','dslab','tslab','dc','ckind','clam','dg','tg','gstart','glen','tpla','ehd','eabs','ecu','ebr','ecd','ecr','ew','eg','epla'];
+const P=(id,x)=>`<section id="t-${id}" class="panel">${x}</section>`;
+f.innerHTML=P('app',`<div class="row"><button type="button" id="ax">Export apparatus file</button><button type="button" id="alb">Load apparatus file</button><input type="file" id="al" accept=".json,application/json" hidden><span id="am"></span></div>`+
+ set('Conductivities (W/m·K)',nums([['kcu','Copper head',390],['kbr','Brass rod',116],['ka','Gas',0.026],['kabs','ABS slab',0.17]]))+
+ set('Fluxmeter (mm)',nums([['Lcu','Head height',6],['dcu','Head diameter',5],['Lbr','Brass length',70],['dbr','Brass diameter',1.99],['s1','T1 below head top',7.5],['s2','T2 below head top',63]]))+
+ set('Cavity, heater and ABS slab (mm)',nums([['D','Cavity diameter',40],['dh','Heater diameter (effective)',5],['hh','Heater height',5],['gtop','Heater top to cavity top',15],['dslab','ABS slab diameter',10],['tslab','ABS slab thickness',2]]))+
+ set('Cold end (mm)',nums([['dc','Cold disk diameter',5]])+sel('ckind','Cold ring profile',prof)+nums([['clam','Cold ring decay length',2]]))+
+ set('Guard tube (mm)',nums([['dg','Diameter',12],['tg','Wall',0.1],['gstart','Top, below head top',8],['glen','Length',60],['tpla','PLA gasket wall',1]]))+
+ set('Emissivities (0 to 1)',nums([['ehd','Heater',0.35],['eabs','ABS slab',0.9],['ecu','Copper',0.35],['ebr','Brass',0.05],['ecd','Cold disk',0.35],['ecr','Cold ring',0.35],['ew','Wall and cavity top',0.35],['eg','Guard tube',.35],['epla','PLA gasket',.9]])))+
+ P('sam',set('Sample',nums([['ds','Diameter (mm)',3],['Ls','Length (mm); gap length if no sample',7.99],['kref','Reference conductivity (W/m·K)',15.5],['es','Emissivity',0.35]])+nums([['ks','Conductivity for prediction (W/m·K)',15.5]],'m-forward')))+
+ P('mea',set('Measurement',sel('mode','Mode',[['inverse','Find sample k from T1, T2'],['forward','Predict T1, T2 from k and Tc'],['calibrate','No sample: fit heater diameter from T1, T2']])+
+   nums([['Th','Heater temperature (°C)',25.09],['T1','Measured T1 (°C)',24.011],['T2','Measured T2 (°C)',22.359],['Tw','Cavity wall (°C)',23.77]])+nums([['Tc','Cold disk (°C)',22.359]],'m-forward')+nums([['sigT','T1 uncertainty (K)',0.005]],'m-calibrate'))+
+  set('Guard tube',sel('guard','Guard tube',[['measured','top edge pinned at measured value'],['floating','isolated: all temperatures solved'],['off','absent']])+nums([['Tg','Measured top-edge temperature (°C)',23.6]]))+
+  set('Numerics and output',sel('radiation','Radiation',[['on','included'],['off','off']])+nums([['walks','Walks per point',20000],['cell','Axial grid spacing (mm)',1.5]])+sel('map','Meridional map',[['on','compute'],['off','skip']])+nums([['nr','Map columns (radial)',36],['nz','Map rows (axial)',130],['mapwalks','Walks per map cell',300]]))+
+  '<div class="row"><button>Compute</button><span>About 15 s; a calibration takes about a minute. More walks and a finer grid reduce noise.</span></div>');
+const TABS=[['app','Apparatus'],['sam','Sample'],['mea','Measurement'],['res','Results']];
+document.querySelector('.tabs').innerHTML=TABS.map(([i,t])=>`<button type="button" role="tab" data-t="${i}">${t}</button>`).join('');
+const show=i=>{TABS.forEach(([k])=>$('t-'+k).classList.toggle('on',k===i));document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===i))};
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>show(b.dataset.t));
+const modeUi=()=>{const m=f.elements.mode.value;f.querySelectorAll('.m-forward').forEach(e=>e.classList.toggle('hid',m!=='forward'));f.querySelectorAll('.m-calibrate').forEach(e=>e.classList.toggle('hid',m!=='calibrate'))};
+f.elements.mode.onchange=modeUi;modeUi();
+$('ax').onclick=()=>{const o={};APP.forEach(n=>o[n]=f.elements[n].value);
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({type:'fluxmeter-apparatus',version:1,parameters:o},null,2)],{type:'application/json'}));a.download='apparatus.json';a.click();$('am').textContent='Saved apparatus.json'};
+$('alb').onclick=()=>$('al').click();
+$('al').onchange=async e=>{
+ try{const o=JSON.parse(await e.target.files[0].text());
+  if(o.type!=='fluxmeter-apparatus'||!o.parameters)throw Error('not an apparatus file');
+  let n=0;for(const k of APP)if(k in o.parameters&&f.elements[k]){f.elements[k].value=o.parameters[k];n++}
+  $('am').textContent=`Loaded ${n} of ${APP.length} parameters`}catch(err){$('am').textContent='Could not load: '+err.message}
+ e.target.value=''};
+const table=(head,rows)=>'<table><tr>'+head.map(h=>`<th>${h}</th>`).join('')+'</tr>'+rows.map(r=>`<tr><td>${r[0]}</td>${r.slice(1).map(v=>`<td>${v.toFixed(2)}</td>`).join('')}</tr>`).join('')+'</table>';
+let snap=[];
+const inputs=()=>[...f.querySelectorAll('label:not(.hid)')].map(l=>[l.firstChild.textContent.trim(),l.querySelector('select')?l.querySelector('select').selectedOptions[0].text:l.querySelector('input').value]);
+const toPng=svg=>new Promise(ok=>{const ns='http://www.w3.org/2000/svg',c=svg.cloneNode(true),r=document.createElementNS(ns,'rect');
+ c.setAttribute('xmlns',ns);c.setAttribute('style','fill:#000;color:#000;font:12px sans-serif');
+ r.setAttribute('width','100%');r.setAttribute('height','100%');r.setAttribute('style','fill:#fff');c.insertBefore(r,c.firstChild);
+ const [,,w,h]=svg.getAttribute('viewBox').split(' ').map(Number),im=new Image();
+ im.onload=()=>{const k=document.createElement('canvas');k.width=2*w;k.height=2*h;const x=k.getContext('2d');x.scale(2,2);x.drawImage(im,0,0,w,h);ok(k.toDataURL('image/png'))};
+ im.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(c))});
+$('pd').onclick=()=>window.print();
+$('wd').onclick=async()=>{
+ $('rs').textContent='Building report…';
+ try{
+  const blocks=[];
+  for(const el of [...$('out').children,...$('plots').children]){
+   if(el.tagName==='H2')blocks.push({t:'h',x:el.textContent});
+   else if(el.tagName==='P')blocks.push({t:'p',x:el.innerText});
+   else if(el.tagName==='TABLE')blocks.push({t:'table',rows:[...el.rows].map(r=>[...r.cells].map(c=>c.textContent))});
+   else if(el.tagName.toLowerCase()==='svg')blocks.push({t:'img',data:await toPng(el),w:5.5});
+   else if(el.tagName==='CANVAS')blocks.push({t:'img',data:el.toDataURL('image/png'),w:3.2});}
+  const res=await fetch('/report',{method:'POST',body:JSON.stringify({inputs:snap,blocks})});
+  if(!res.ok)throw Error((await res.json()).error);
+  const a=document.createElement('a');a.href=URL.createObjectURL(await res.blob());a.download='fluxmeter_report.docx';a.click();$('rs').textContent='';
+ }catch(err){$('rs').textContent='Report failed: '+err.message}};
+f.onsubmit=async e=>{
+ e.preventDefault();show('res');$('out').textContent='Computing…';$('plots').innerHTML='';$('wd').disabled=$('pd').disabled=true;
+ try{
+  const res=await fetch('/solve?'+new URLSearchParams(new FormData(f))),d=await res.json();
+  if(!res.ok)throw Error(d.error);
+  $('out').innerHTML=(d.calibrate?`<h2>Effective heater diameter: ${d.dh_fit.toFixed(2)} ± ${d.dh_unc.toFixed(1)} mm</h2><p>Fitted cold-disk temperature: ${d.Tc.toFixed(3)} °C. T1 changes by ${(1000*d.slope).toFixed(2)} mK per mm of heater diameter, so the ± is the T1 uncertainty divided by that slope.${d.dh_unc>2?' <b>The run barely constrains the diameter.</b>':''}<br>The diameter has been copied into the Heater diameter field for sample runs.</p>`:d.inverse?`<h2>Sample k = ${d.k.toFixed(3)} ± ${d.err.toFixed(3)} W/m·K</h2><p>Fitted cold-disk temperature: ${d.Tc.toFixed(3)} °C. ± is random-walk noise only.<br>${d.sens.map(s=>`+0.01 K on ${s[0]} changes k by ${s[1].toFixed(3)}`).join('; ')}.<br>Extra series resistance needed for the reference k: ${d.Rx.toFixed(1)} K/W.</p>`
+   :`<h2>T1 = ${d.T1.toFixed(3)} °C, T2 = ${d.T2.toFixed(3)} °C</h2>`)+
+  (d.guard?`<p>Guard tube: top edge ${d.gtop.toFixed(3)} °C, bottom edge ${d.gbot.toFixed(3)} °C. Net heat lost by the tube: ${d.gnet.toFixed(3)} mW (zero for an isolated tube; with a pinned top edge it is the heat the sensor point would have to supply).</p>`:'')+
+  `<p>Heater power needed: ${d.heater.power.toFixed(2)} mW = ${d.absent?'':d.heater.rod.toFixed(2)+' into the sample + '} ${d.heater.gas.toFixed(2)} conduction to gas + ${d.heater.rad.toFixed(2)} radiation + ${d.heater.slab.toFixed(2)} into the ABS slab (which loses it to gas and radiation).</p>
+  <p>Copper top face: ${d.Ttop.toFixed(3)} °C.${d.knaive===null?'':`<br>Straight-line analysis (all brass, no losses): top face ${d.Ttop_lin.toFixed(3)} °C, heat ${d.Qn.toFixed(2)} mW, k = ${d.knaive.toFixed(2)} W/m·K.`}</p>
+  <h2>Axial heat flow</h2>`+table(['Position','mW'],d.flows)+'<h2>Side losses (negative means a gain)</h2>'+table(['Part','To gas (mW)','By radiation (mW)'],d.parts);
+  plot('Whole stack',d.stack,'z from hot disk (mm)');
+  plot('Fluxmeter: copper head and brass rod',d.meter,'distance below head top face (mm)',d.marks);
+  d.radials.forEach(r=>plot(r.title,r.series,'radius (mm)'));
+  if(d.guard)plot('Guard tube temperature',d.gprofile,'distance below head top (mm)');
+  if(d.map)drawMap(d.map);
+  if(d.calibrate)f.dh.value=d.dh_fit.toFixed(2);
+  snap=inputs();$('po').innerHTML='<h2>Inputs</h2><table>'+snap.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('')+'</table>';$('wd').disabled=$('pd').disabled=false;
+ }catch(err){$('out').textContent='Error: '+err.message}
+};
+function drawMap(m){
+ const sc=Math.min(8,560/m.Z),W=Math.round(2*m.R*sc),H=Math.round(m.Z*sc),vs=m.v.flat().filter(v=>v!==null),lo=Math.min(...vs),hi=Math.max(...vs);
+ const cv=document.createElement('canvas');cv.width=W+120;cv.height=H+20;cv.style.maxWidth='100%';const c=cv.getContext('2d');c.fillStyle='#fff';c.fillRect(0,0,cv.width,cv.height);
+ const dr=m.R/m.r.length,dz=m.Z/m.z.length,L=20,color=t=>{const q=Math.round(t*L)/L;return `hsl(${240-240*q},80%,50%)`};
+ m.z.forEach((zz,j)=>m.r.forEach((rr,i)=>{const v=m.v[j][i];if(v===null)return;c.fillStyle=color((v-lo)/(hi-lo||1));
+  c.fillRect(Math.floor(W/2+(rr-dr/2)*sc),Math.floor(10+(zz-m.z0-dz/2)*sc),Math.ceil(dr*sc)+1,Math.ceil(dz*sc)+1);
+  c.fillRect(Math.floor(W/2-(rr+dr/2)*sc),Math.floor(10+(zz-m.z0-dz/2)*sc),Math.ceil(dr*sc)+1,Math.ceil(dz*sc)+1)}));
+ c.strokeStyle='#000';c.lineWidth=1.5;
+ m.faces.forEach(([pl,pos,lo2,hi2])=>[1,-1].forEach(s=>{c.beginPath();
+  if(pl){c.moveTo(W/2+s*lo2*sc,10+(pos-m.z0)*sc);c.lineTo(W/2+s*hi2*sc,10+(pos-m.z0)*sc)}else{c.moveTo(W/2+s*pos*sc,10+(lo2-m.z0)*sc);c.lineTo(W/2+s*pos*sc,10+(hi2-m.z0)*sc)}c.stroke()}));
+ for(let k=0;k<=L;k++){c.fillStyle=color(k/L);c.fillRect(W+30,10+H*(1-k/L)-H/L,20,H/L+1)}
+ c.fillStyle='#000';c.font='12px sans-serif';c.fillText(hi.toFixed(2)+' °C',W+54,20);c.fillText(lo.toFixed(2)+' °C',W+54,H+8);
+ $('plots').insertAdjacentHTML('beforeend','<h2>Meridional temperature map</h2><p>Colour bands are isotherms, 20 levels between the extremes. Black lines are surfaces; the axis is at the centre. Rods are shown at their 1-D temperature. Noise is about 0.05 K at the default settings.</p>');
+ $('plots').appendChild(cv)}
+function plot(title,series,xlabel,marks=[]){
+ const xs=series.flatMap(s=>s.x),ys=series.flatMap(s=>s.y),x1=Math.max(...xs),lo=Math.min(...ys),hi=Math.max(...ys);
+ const X=x=>60+400*x/x1,Y=y=>290-270*(y-lo)/(hi-lo||1),col=['#d1495b','#2e86ab','#3a9d5d','#e08a1e','#8a5fbf','#555'];
+ let s='<path d="M60 20V290H460" fill="none" stroke="currentColor"/>';
+ for(let i=0;i<=4;i++){const y=lo+(hi-lo)*i/4,x=x1*i/4;
+  s+=`<text x="52" y="${Y(y)+4}" text-anchor="end">${y.toFixed(2)}</text><text x="${X(x)}" y="308" text-anchor="middle">${x.toFixed(0)}</text>`}
+ s+=`<text x="260" y="330" text-anchor="middle">${xlabel}</text><text x="64" y="14">T (°C)</text>`;
+ series.forEach((c,j)=>{s+=`<polyline fill="none" stroke="${col[j]}" stroke-width="2" points="${c.x.map((x,i)=>X(x)+','+Y(c.y[i])).join(' ')}"/><text x="475" y="${40+18*j}" style="fill:${col[j]}">${c.name}</text>`});
+ marks.forEach(([n,x,t])=>s+=`<circle cx="${X(x)}" cy="${Y(t)}" r="5"/><text x="${X(x)+8}" y="${Y(t)-8}">${n} = ${t.toFixed(3)} °C</text>`);
+ $('plots').insertAdjacentHTML('beforeend',`<h2>${title}</h2><svg viewBox="0 0 600 340">${s}</svg>`);
+}
+$('qt').onclick=async()=>{if(!confirm('Stop the program? Unsaved results will be lost.'))return;
+ try{await fetch('/quit')}catch(e){}document.body.innerHTML='<p>The program has stopped. You can close this tab.</p>'};
+show('mea');
+</script></body></html>
